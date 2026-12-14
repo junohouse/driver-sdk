@@ -206,6 +206,8 @@ fn payload_for<R: Read + std::io::Seek>(
         // `[adapter]` table against the package's own tree. Demanding a payload here is how
         // an adapter fails to package with a message about a missing file.
         RuntimeKind::Adapter => &[],
+        // Nothing either: an extension's code is run by an adapter, out of the unpacked tree.
+        RuntimeKind::Extension => &[],
     };
 
     let mut payload_name = String::new();
@@ -259,7 +261,12 @@ fn payload_for<R: Read + std::io::Seek>(
     // An adapter is the one runtime with nothing to load here, so an empty payload is
     // correct rather than missing. Everything else that reaches this point asked for a file
     // and did not get it.
-    if payload.is_empty() && manifest.driver.runtime != RuntimeKind::Adapter {
+    if payload.is_empty()
+        && !matches!(
+            manifest.driver.runtime,
+            RuntimeKind::Adapter | RuntimeKind::Extension
+        )
+    {
         bail!(
             "{} declares runtime `{:?}` but the archive has no {}",
             manifest.driver.id,
@@ -607,13 +614,19 @@ impl Package {
 
         // An adapter has no payload file — its package *is* a tree, and the `exec` in its
         // `[adapter]` table is resolved against it. So everything beside the manifest goes in,
-        // which is the only case where core cannot know in advance what the files are called.
-        let is_adapter = sources.iter().any(|(_, src)| {
+        // which is the only case where core cannot know in advance what the files are called. An
+        // extension is packed the same way, for the same reason: an adapter runs what it names.
+        let is_tree = sources.iter().any(|(_, src)| {
             toml::from_str::<Manifest>(src)
-                .map(|m| m.driver.runtime == RuntimeKind::Adapter)
+                .map(|m| {
+                    matches!(
+                        m.driver.runtime,
+                        RuntimeKind::Adapter | RuntimeKind::Extension
+                    )
+                })
                 .unwrap_or(false)
         });
-        if is_adapter {
+        if is_tree {
             // npm's own declaration that a package carries its dependencies with it.
             let bundles_deps = std::fs::read_to_string(dir.join("package.json"))
                 .ok()
@@ -1011,6 +1024,44 @@ mod unpack_tests {
         let out = dir.parent().unwrap().join("out");
         std::fs::create_dir_all(&out).unwrap();
         Package::build(dir, &out).expect("packs")
+    }
+
+    /// An extension is a tree like an adapter's, with no payload and no proxy: what it carries
+    /// is run by an adapter, and core only unpacks it and collects its decoders.
+    #[test]
+    fn an_extension_packs_as_a_tree_with_nothing_to_load() {
+        let tmp = std::env::temp_dir().join(format!("sdk-extension-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&tmp);
+        let src = tmp.join("src");
+        std::fs::create_dir_all(src.join("dist")).unwrap();
+        std::fs::create_dir_all(src.join("decoders")).unwrap();
+        std::fs::write(
+            src.join("manifest.toml"),
+            "[driver]\nid = \"t.conv\"\nname = \"T\"\nmanufacturer = \"T\"\nversion = \"1.0.0\"\nruntime = \"extension\"\n",
+        )
+        .unwrap();
+        std::fs::write(src.join("dist/main.js"), "console.log(1)").unwrap();
+        std::fs::write(src.join("decoders/t.json"), "{}").unwrap();
+        let out = tmp.join("out");
+        std::fs::create_dir_all(&out).unwrap();
+        let built = Package::build(&src, &out).expect("packs");
+
+        let registry = crate::proxy::ProxyRegistry::bundled().unwrap();
+        let pkg = Package::read(std::fs::File::open(&built).unwrap(), &registry).expect("reads");
+        assert!(pkg.payload.is_empty(), "nothing for core to load");
+        assert!(
+            pkg.manifest.validate(&registry).is_empty(),
+            "no proxy needed"
+        );
+
+        let dest = tmp.join("installed");
+        Package::unpack(&built, &dest).unwrap();
+        assert!(
+            dest.join("dist/main.js").is_file(),
+            "what the adapter runs is on disk"
+        );
+        assert!(dest.join("decoders/t.json").is_file());
+        let _ = std::fs::remove_dir_all(&tmp);
     }
 
     /// Unpacking the same package twice at once used to have one process delete the tree the
