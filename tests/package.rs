@@ -300,6 +300,7 @@ fn a_kind_serialises_as_the_word_the_manifest_uses() {
         (K::Contact, "contact"),
         (K::Network, "network"),
         (K::Tcp, "tcp"),
+        (K::Udp, "udp"),
         (K::Mqtt, "mqtt"),
         (K::Hap, "hap"),
         (K::Zigbee, "zigbee"),

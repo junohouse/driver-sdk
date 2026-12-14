@@ -72,6 +72,10 @@ pub enum ControlKind {
     // wired and nothing is persisted; what varies is the port and how the bytes are framed.
     Network,
     Tcp,
+    /// Datagrams. One UDP socket per device, connected to its `Address:port`: a `Tx` is one
+    /// datagram, and each datagram back comes in as `rx { data }`, line-oriented UTF-8 like
+    /// `tcp`. For hardware whose control port is UDP only, such as a Control4 matrix amp.
+    Udp,
     Mqtt,
     /// HomeKit Accessory Protocol, which is a socket with its own handshake on top.
     Hap,
@@ -111,6 +115,7 @@ impl ControlKind {
             ControlKind::Serial => "serial",
             ControlKind::Network => "network",
             ControlKind::Tcp => "tcp",
+            ControlKind::Udp => "udp",
             ControlKind::Mqtt => "mqtt",
             ControlKind::Hap => "hap",
             ControlKind::Zigbee => "zigbee",
@@ -126,7 +131,11 @@ impl ControlKind {
     pub fn is_dialled(self) -> bool {
         matches!(
             self,
-            ControlKind::Network | ControlKind::Tcp | ControlKind::Mqtt | ControlKind::Hap
+            ControlKind::Network
+                | ControlKind::Tcp
+                | ControlKind::Udp
+                | ControlKind::Mqtt
+                | ControlKind::Hap
         )
     }
 }
@@ -1395,6 +1404,21 @@ impl Manifest {
                 }
             }
         }
+        // A datagram socket has no handshake to wrap and no stream for a probe to open.
+        for c in self.control.iter().filter(|c| c.kind == ControlKind::Udp) {
+            for (field, set) in [
+                ("tls", c.tls),
+                ("legacy_tls", c.legacy_tls),
+                ("probe", c.probe.is_some()),
+            ] {
+                if set {
+                    errs.push(format!(
+                        "control {}: `{field}` means nothing on a `udp` connection",
+                        c.id
+                    ));
+                }
+            }
+        }
         // A heartbeat on a connection nothing holds open is a write into a socket that is
         // opened for it and closed again — which is not a heartbeat, it is a poll, and there is
         // already a `Poll interval` for that.
@@ -1584,6 +1608,44 @@ mod id_tests {
     fn a_connection_without_a_probe_sweeps_nothing() {
         let m = manifest_with("roku.tv").unwrap();
         assert!(m.control.iter().all(|c| c.probe.is_none()));
+    }
+
+    /// A UDP control port parses, is dialled, and refuses what only a stream can carry.
+    #[test]
+    fn a_udp_connection_is_dialled_and_has_no_tls() {
+        let parse = |extra: &str| {
+            Manifest::parse(&format!(
+                r#"
+                [driver]
+                id = "test.amp"
+                name = "Amp"
+                version = "1.0.0"
+                runtime = "wasm"
+                [[proxy]]
+                id = 1
+                type = "light"
+                [[control]]
+                id = 1
+                kind = "udp"
+                name = "Control port"
+                port = 8750
+                {extra}
+                "#
+            ))
+            .unwrap()
+        };
+        let registry = crate::proxy::ProxyRegistry::bundled().expect("contracts load");
+        let m = parse("");
+        assert_eq!(m.control[0].kind, ControlKind::Udp);
+        assert_eq!(m.control[0].kind.as_str(), "udp");
+        assert!(m.control[0].kind.is_dialled());
+        assert!(
+            m.validate(&registry).is_empty(),
+            "{:?}",
+            m.validate(&registry)
+        );
+        let errs = parse("tls = true").validate(&registry);
+        assert!(errs.iter().any(|e| e.contains("`tls`")), "{errs:?}");
     }
 
     /// Fixed MQTT credentials belong on the manifest — the whole product line shares one
