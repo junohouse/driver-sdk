@@ -1,0 +1,39 @@
+name = "garage_door"
+title = "Garage Door"
+category = "security"
+description = """
+A door that opens and closes on its own motor — a garage door, a driveway gate.
+
+Not a `lock` and not a `relay`, though in most houses it is driven by one. Control4 models it as a
+door lock whose "unlock" pulses a relay, and every screen and every assistant then calls the
+garage locked when it is wide open. A relay is the wiring; this is what the wiring is for. A
+driver that has nothing but a relay and a reed switch to work with consumes both as control
+connections and presents this.
+
+`open` and `close` are separate commands because people ask for one of them, never for "the other
+state". A wall opener has one button that reverses whatever the door is doing, so the position
+has to be known for either to mean anything — which is why there is no "has position" capability.
+A door with nothing that can tell open from shut is a relay somebody presses, and should be bound
+as one rather than as a contract whose every command is a guess.
+"""
+
+[commands.open]
+title = "Open"
+[commands.close]
+title = "Close"
+
+[notifications.door_changed]
+title = "Opened or closed"
+params.open = { type = "bool" }
+
+[notifications.stuck]
+title = "Did not finish moving"
+doc = "Told to open or close and still not there after the door's travel time. Something is in the way, or the opener did not hear the button."
+params.wanted = { type = "string", values = ["open", "closed"] }
+
+[notifications.online_changed]
+params.online = { type = "bool" }
+
+[state]
+open   = { title = "Open", type = "bool" }
+online = { type = "bool" }
