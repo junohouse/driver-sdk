@@ -356,8 +356,9 @@ impl Proxy {
                     }
                     if let Some(req) = &p.requires {
                         match self.capabilities.get(req) {
-                            None => errs
-                                .push(format!("{where_}: requires unknown capability `{req}`")),
+                            None => {
+                                errs.push(format!("{where_}: requires unknown capability `{req}`"))
+                            }
                             Some(c) if c.ty != ValueType::Bool => errs.push(format!(
                                 "{where_}: requires `{req}`, which is {:?}, not bool",
                                 c.ty
