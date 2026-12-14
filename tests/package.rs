@@ -430,3 +430,58 @@ fn page_in(archive: &std::path::Path) -> String {
     std::io::Read::read_to_string(&mut zip.by_name("ui/index.html").unwrap(), &mut page).unwrap();
     page
 }
+
+/// Several declarative drivers in one package each get their own table, and what goes into the
+/// archive is Pronto whatever the table was written in.
+///
+/// The case is a package of IR devices: an Insignia set and an Xbox are both "a table of codes
+/// over an emitter", and making each its own repository and release would turn adding a device
+/// into a project. One package, `commands/<id>.toml` each.
+#[test]
+fn each_declarative_driver_may_have_its_own_table_and_codes_are_packed_as_pronto() {
+    let dir = std::env::temp_dir().join(format!("juno-ir-pack-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("manifests")).unwrap();
+    std::fs::create_dir_all(dir.join("commands")).unwrap();
+    for (id, primary) in [("a.ir", true), ("b.ir", false)] {
+        std::fs::write(
+            dir.join("manifests").join(format!("{id}.toml")),
+            manifest(id, "declarative", primary),
+        )
+        .unwrap();
+    }
+    std::fs::write(dir.join("commands/a.ir.toml"), "command.play = { control = 1, invoke = \"send\", args = { code = \"play\" } }\n[ir]\ncodes.play = \"NEC1 134 5 15\"\n").unwrap();
+    std::fs::write(dir.join("commands/b.ir.toml"), "command.play = { control = 1, invoke = \"send\", args = { code = \"play\" } }\n[ir]\ncodes.play = \"Sony12 1 21\"\n").unwrap();
+
+    let built = Package::build(&dir, &dir.join("out")).expect("packs");
+    let pkg = Package::open(&built, &ProxyRegistry::bundled().unwrap()).expect("opens");
+    let table = |id: &str| -> toml::Table {
+        let (name, bytes) = &pkg.payloads[id];
+        assert_eq!(name, &format!("commands/{id}.toml"));
+        toml::from_str(std::str::from_utf8(bytes).unwrap()).unwrap()
+    };
+    let (a, b) = (table("a.ir"), table("b.ir"));
+    let code = |t: &toml::Table| t["ir"]["codes"]["play"].as_str().unwrap().to_string();
+    assert!(
+        code(&a).starts_with("0000 006C 0022 0002"),
+        "NEC, rendered: {}",
+        code(&a)
+    );
+    assert!(
+        code(&b).starts_with("0000 0068 0027 000D"),
+        "Sony, rendered: {}",
+        code(&b)
+    );
+
+    // A code that cannot be rendered stops the build, naming the file and the key.
+    std::fs::write(
+        dir.join("commands/b.ir.toml"),
+        "[ir]\ncodes.play = \"RC5 0 12\"\n",
+    )
+    .unwrap();
+    let err = format!(
+        "{:#}",
+        Package::build(&dir, &dir.join("out")).expect_err("refused")
+    );
+    assert!(err.contains("b.ir.toml") && err.contains("`play`"), "{err}");
+}

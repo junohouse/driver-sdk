@@ -8,6 +8,14 @@ Consuming drivers send a code, not a waveform: a declarative driver names a code
 `commands.toml` code table and core hands the emitter the pronto/hex payload. The consuming
 driver therefore works identically on a controller's 3.5 mm emitter jack, a Global Caché
 iTach, or a USB blaster.
+
+The payload is always Pronto hex in the learned format (`0000 <carrier> <intro> <repeat> …`).
+A driver's table may be written as a protocol (`NEC1 134 5 15`) or a raw capture, but
+`junodrv pack` renders those, so a port is never handed anything else. Of the two burst
+sequences, `send` plays the intro — or the repeat once, if the intro is empty — then the repeat
+`repeats` more times; `start_repeat` plays the intro, then loops the repeat until
+`stop_repeat`. Codes are built for exactly that: an NEC key's repeat is the short "ditto" frame
+a real remote sends while held, not the key again.
 """
 
 [capabilities]
@@ -18,7 +26,7 @@ has_blast_all        = { type = "bool", default = false, doc = "Port can emit on
 
 [commands.send]
 doc = "Emit a code once, or `repeats` extra times"
-params.code    = { type = "string", doc = "Pronto hex or Juno IR code, resolved by the sender" }
+params.code    = { type = "string", doc = "Pronto hex. A driver names a code; core resolves the name before the port sees it." }
 params.repeats = { type = "u8", optional = true, min = 0, max = 20 }
 
 [commands.start_repeat]

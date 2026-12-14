@@ -143,6 +143,11 @@ pub mod manifest;
 #[cfg(feature = "contracts")]
 pub mod proxy;
 
+/// IR codes: protocol, raw and Pronto forms, Flipper import, and a fake `ir_out` port to test a
+/// declarative IR driver against.
+#[cfg(feature = "contracts")]
+pub mod ir;
+
 /// Reading and writing `.junodrv` packages.
 ///
 /// Separate from `contracts` because it pulls in a zip implementation, and validating a
