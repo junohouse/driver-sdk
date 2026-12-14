@@ -57,6 +57,18 @@ pub enum Runtime {
     /// why [`crate::driver::package`] asks it for no payload — and why a manifest saying
     /// `adapter` without an `[adapter]` table describes nothing that can start.
     Adapter,
+    /// Code that an adapter runs, not core: a package that adds to an adapter's knowledge.
+    ///
+    /// core-pulzr's converters are the case. Control4's remotes and keypads need a program —
+    /// private profiles, text instead of ZCL — and that program runs as a child of the Pulzr
+    /// adapter, which claims devices for it and presents them as its own children. So core runs
+    /// nothing from this package and adopts nothing from it. It unpacks the tree, as for an
+    /// adapter, so the files the package's `decoders/` name are on disk, and collects those
+    /// decoders, which is how the adapter learns the package exists.
+    ///
+    /// It declares no `[[proxy]]`: the devices are the adapter's children, and a proxy here
+    /// would be a device kind nobody could ever add.
+    Extension,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Deserialize, Serialize)]
@@ -1288,7 +1300,8 @@ impl Manifest {
             }
         }
 
-        if self.proxy.is_empty() {
+        // An extension controls nothing by itself; its devices are its adapter's children.
+        if self.proxy.is_empty() && self.driver.runtime != Runtime::Extension {
             errs.push("driver declares no [[proxy]] — it would control nothing".into());
         }
 
