@@ -64,6 +64,20 @@ has to be a light, even though every one anybody writes will be.
 """
 params.name = { type = "string" }
 
+[commands.toggle_scene]
+title = "Toggle a scene"
+doc = """
+One button for a scene and its undoing — what a Pico's single button or a keypad's "Reading" key
+does. If the room already looks like `name`, apply `off` instead (or, with no `off`, turn off the
+lights `name` set); otherwise apply `name`.
+
+"Looks like" is read from the lights themselves, not remembered from the last press. Somebody who
+turned the reading lamp off at the wall has left the scene, and the next press should bring it
+back rather than turn off a room that is already off.
+"""
+params.name = { type = "string" }
+params.off  = { type = "string", optional = true, doc = "The scene to apply when `name` is already showing. Absent means turn off what `name` lit." }
+
 [commands.all_lights_off]
 title = "All lights off"
 requires = "has_lighting"
