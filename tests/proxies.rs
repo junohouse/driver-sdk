@@ -315,3 +315,56 @@ fn holding_a_key_the_device_lacks_is_refused_with_the_ones_that_work() {
             .is_ok()
     );
 }
+
+#[test]
+fn a_fixed_camera_draws_no_arrows_and_a_doorbell_rings() {
+    let reg = ProxyRegistry::bundled().unwrap();
+    let camera = reg.get("camera").unwrap();
+
+    // Most cameras are bolted to a wall. One that never said it can move offers no way to.
+    let fixed = camera.resolve(&caps(&[])).unwrap();
+    assert!(!fixed.supports("ptz_move"));
+    assert!(!fixed.emits("doorbell_pressed"));
+    camera
+        .validate_notification(
+            &fixed,
+            "addresses_changed",
+            &args(&[
+                ("snapshot", json!("http://192.0.2.7/snapshot.jpg")),
+                ("stream", json!("rtsp://192.0.2.7:554/stream1")),
+            ]),
+        )
+        .expect("every camera says where to look");
+
+    let door = camera
+        .resolve(&caps(&[
+            ("has_ptz", json!(true)),
+            ("ptz_presets", json!(4)),
+            ("has_doorbell", json!(true)),
+        ]))
+        .unwrap();
+    assert!(door.emits("doorbell_pressed"));
+    camera
+        .validate_call(
+            &door,
+            "ptz_move",
+            &args(&[("pan", json!(-0.5)), ("tilt", json!(1.0))]),
+        )
+        .expect("zoom is optional");
+    assert!(
+        camera
+            .validate_call(
+                &door,
+                "ptz_move",
+                &args(&[("pan", json!(2.0)), ("tilt", json!(0.0))])
+            )
+            .is_err(),
+        "speeds are -1..1"
+    );
+    assert!(
+        camera
+            .validate_call(&door, "ptz_preset", &args(&[("preset", json!(5))]))
+            .is_err(),
+        "only the presets it has"
+    );
+}

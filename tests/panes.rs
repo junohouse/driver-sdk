@@ -29,7 +29,9 @@ fn problems(extra: &str) -> Vec<String> {
 
 #[test]
 fn a_pane_of_blocks_is_read_as_written() {
-    let manifest = Manifest::parse(&format!("{HEAD}{}", r#"
+    let manifest = Manifest::parse(&format!(
+        "{HEAD}{}",
+        r#"
 [[action]]
 name = "heal"
 label = "Heal the mesh"
@@ -64,7 +66,9 @@ action = ["heal"]
 [[tab.block]]
 kind = "text"
 body = "What the buttons do."
-"#)).expect("parses");
+"#
+    ))
+    .expect("parses");
 
     let tab = &manifest.tab[0];
     assert_eq!(tab.id, "status");
@@ -82,21 +86,30 @@ body = "What the buttons do."
 fn a_pane_with_no_blocks_is_the_drivers_own_page() {
     // The escape hatch, and it has to stay silent: a mesh map and three thousand converter rows
     // are not something to express in a manifest, and a driver saying so is not incomplete.
-    let manifest = Manifest::parse(&format!("{HEAD}{}", r#"
+    let manifest = Manifest::parse(&format!(
+        "{HEAD}{}",
+        r#"
 [[tab]]
 id = "mesh"
 title = "Mesh"
 on = "coordinator"
-"#)).expect("parses");
+"#
+    ))
+    .expect("parses");
     assert!(manifest.tab[0].block.is_empty());
-    assert!(manifest.validate(&ProxyRegistry::bundled().unwrap()).is_empty());
+    assert!(
+        manifest
+            .validate(&ProxyRegistry::bundled().unwrap())
+            .is_empty()
+    );
 }
 
 #[test]
 fn a_source_nothing_can_read_is_refused_at_install() {
     // `sate.level` draws an em dash for ever, and an em dash is what a device that has not
     // reported draws. Nothing downstream can tell the difference, so this is the only chance.
-    let errs = problems(r#"
+    let errs = problems(
+        r#"
 [[tab]]
 id = "status"
 title = "Status"
@@ -105,7 +118,8 @@ kind = "stats"
 [[tab.block.field]]
 from = "sate.level"
 label = "Level"
-"#);
+"#,
+    );
     assert_eq!(errs.len(), 1, "{errs:?}");
     assert!(errs[0].contains("sate"), "{errs:?}");
     assert!(errs[0].contains("state, property or detail"), "{errs:?}");
@@ -113,7 +127,8 @@ label = "Level"
 
 #[test]
 fn a_source_with_no_key_is_refused_too() {
-    let errs = problems(r#"
+    let errs = problems(
+        r#"
 [[tab]]
 id = "status"
 title = "Status"
@@ -122,7 +137,8 @@ kind = "stats"
 [[tab.block.field]]
 from = "state"
 label = "Something"
-"#);
+"#,
+    );
     assert_eq!(errs.len(), 1, "{errs:?}");
     assert!(errs[0].contains("names no key"), "{errs:?}");
 }
@@ -131,14 +147,16 @@ label = "Something"
 fn a_button_for_an_action_the_driver_does_not_have_is_refused() {
     // The rename that would otherwise leave a button drawn against nothing. It is a button that
     // reports "no such action" when pressed, months later, to somebody who did not write it.
-    let errs = problems(r#"
+    let errs = problems(
+        r#"
 [[tab]]
 id = "status"
 title = "Status"
 [[tab.block]]
 kind = "actions"
 action = ["heal"]
-"#);
+"#,
+    );
     assert_eq!(errs.len(), 1, "{errs:?}");
     assert!(errs[0].contains("does not declare"), "{errs:?}");
 }
@@ -147,20 +165,23 @@ action = ["heal"]
 fn two_panes_cannot_share_an_id() {
     // The id is what the configurator hands back to say which pane to draw. Two of them is a
     // tab strip where one of the two is unreachable and nothing says which.
-    let errs = problems(r#"
+    let errs = problems(
+        r#"
 [[tab]]
 id = "status"
 title = "Status"
 [[tab]]
 id = "status"
 title = "Also status"
-"#);
+"#,
+    );
     assert!(errs.iter().any(|e| e.contains("duplicate tab")), "{errs:?}");
 }
 
 #[test]
 fn an_empty_table_or_an_empty_paragraph_is_a_mistake() {
-    let errs = problems(r#"
+    let errs = problems(
+        r#"
 [[tab]]
 id = "status"
 title = "Status"
@@ -171,7 +192,8 @@ column = []
 [[tab.block]]
 kind = "text"
 body = "   "
-"#);
+"#,
+    );
     assert!(errs.iter().any(|e| e.contains("no columns")), "{errs:?}");
     assert!(errs.iter().any(|e| e.contains("nothing in it")), "{errs:?}");
 }

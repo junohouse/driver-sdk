@@ -1,0 +1,102 @@
+name = "camera"
+title = "Camera"
+category = "security"
+description = """
+Something that sees: a camera on its own, or one channel of a recorder. A recorder with eight
+cameras behind it exposes eight of these, one per channel, each a device of its own under the
+recorder — exactly as a Hue bulb is under its bridge.
+
+**What it says is where to look, not the picture.** A camera reports two addresses — `snapshot`,
+one still image over HTTP, and `stream`, its live video, usually RTSP — and nothing in this
+contract carries a frame. The same bargain `media_output` makes with `endpoint`, and for the same
+reason: the device is the only party that knows where its pictures are, and the controller should
+not be the pipe a continuous stream flows through.
+
+**The controller fetches; screens never do.** A screen asks the controller for a binding's picture
+and the controller fetches it from the address the driver reported — the arrangement `/artwork`
+already has, and for the same two reasons. A television in a bedroom should not need to be able to
+reach the recorder, and it should not need to hold its password. It is also why a screen can only
+ask for *a binding's* picture and never for a URL: an endpoint that fetched what it was handed
+would be an open proxy into the LAN.
+
+**No credentials in either address.** State is read by every screen and by the assistant, and a
+password in a URL ends up in all of them and in every log line that quotes one. A camera that needs
+a login takes it from its device's `Username` and `Password` properties — which the channels of a
+recorder inherit from the recorder, so the login is typed once — and the controller adds it when it
+fetches. Drivers hold secrets as device properties, like every other secret they carry.
+
+**Motion and the bell are events, not commands.** A camera that knows somebody pressed its button,
+or that something moved in front of it, says so — and only if it really knows. A camera that cannot
+tell must not declare `has_motion`, because a rule on motion that never fires reads as a house that
+does not work.
+"""
+
+[capabilities]
+# Whether `snapshot` will ever be filled in. Nearly every camera can; the exceptions are bare RTSP
+# encoders, which only stream.
+has_snapshot = { type = "bool", default = true, doc = "Can be asked for one still picture" }
+has_stream = { type = "bool", default = true, doc = "Reports a live video stream" }
+
+# Pan, tilt and zoom are one capability because nothing sold moves in one axis without the others
+# being at least addressable. A fixed camera — most of them — has none, and must draw no arrows.
+has_ptz = { type = "bool", default = false, doc = "Can be pointed: pan, tilt and zoom" }
+ptz_presets = { type = "u32", default = 0, doc = "How many stored positions it can return to" }
+
+has_motion = { type = "bool", default = false, doc = "Reports when something moves in view" }
+has_doorbell = { type = "bool", default = false, doc = "Has a button somebody presses" }
+
+[commands.ptz_move]
+title = "Move"
+requires = "has_ptz"
+doc = """
+Start moving at these speeds, each from -1 to 1: pan left to right, tilt down to up, zoom out to in.
+Keeps moving until `ptz_stop` — a continuous move rather than a step, because that is what a person
+holding an arrow on a remote means, and what ONVIF calls `ContinuousMove`.
+"""
+params.pan = { type = "f32", min = -1, max = 1 }
+params.tilt = { type = "f32", min = -1, max = 1 }
+params.zoom = { type = "f32", min = -1, max = 1, optional = true }
+
+[commands.ptz_stop]
+title = "Stop moving"
+requires = "has_ptz"
+
+[commands.ptz_preset]
+title = "Go to a stored position"
+requires = "has_ptz"
+params.preset = { type = "u32", min = 1, max_cap = "ptz_presets" }
+
+[notifications.addresses_changed]
+title = "Where to look changed"
+doc = """
+Where this camera's still picture and live video can be fetched, without credentials (see above).
+
+Reported rather than derived because the driver is the only party that knows its device's paths, and
+they differ by make, model and firmware. Empty means there is none right now, which is a different
+statement from being offline.
+"""
+params.snapshot = { type = "string", doc = "HTTP URL of one still picture" }
+params.stream = { type = "string", doc = "Live video, usually rtsp://" }
+
+[notifications.motion_changed]
+title = "Motion started or stopped"
+requires = "has_motion"
+params.detected = { type = "bool" }
+
+[notifications.doorbell_pressed]
+title = "Somebody rang"
+requires = "has_doorbell"
+doc = """
+The button was pressed. An event rather than state: a press is over before anybody reads it, and a
+`ringing = true` would need somebody to decide when it stops being true.
+"""
+
+[notifications.online_changed]
+title = "Reachability changed"
+params.online = { type = "bool" }
+
+[state]
+snapshot = { title = "Picture", type = "string" }
+stream   = { title = "Live video", type = "string" }
+motion   = { title = "Motion", type = "bool", from = "detected" }
+online   = { title = "Reachable", type = "bool" }

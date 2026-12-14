@@ -393,12 +393,20 @@ fn a_built_page_wins_and_a_page_needing_siblings_is_refused() {
     let dir = std::env::temp_dir().join(format!("juno-ui-pack-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(dir.join("ui").join("dist")).unwrap();
-    std::fs::write(dir.join("manifest.toml"), manifest("test.ui", "declarative", true)).unwrap();
+    std::fs::write(
+        dir.join("manifest.toml"),
+        manifest("test.ui", "declarative", true),
+    )
+    .unwrap();
     std::fs::write(dir.join("commands.toml"), "command.on = { tx = \"ON\\r\" }").unwrap();
 
     // Written by hand and built: the build is what ships.
     std::fs::write(dir.join("ui").join("index.html"), "<p>by hand</p>").unwrap();
-    std::fs::write(dir.join("ui").join("dist").join("index.html"), "<p>built</p>").unwrap();
+    std::fs::write(
+        dir.join("ui").join("dist").join("index.html"),
+        "<p>built</p>",
+    )
+    .unwrap();
     let out = dir.join("out");
     let built = Package::build(&dir, &out).expect("packs");
     assert_eq!(page_in(&built), "<p>built</p>");
@@ -410,16 +418,25 @@ fn a_built_page_wins_and_a_page_needing_siblings_is_refused() {
 
     // A bundler that did not inline. This is the failure worth catching: it installs, and the
     // pane is blank.
-    std::fs::write(dir.join("ui").join("index.html"),
-                   "<div id=root></div><script src=\"/assets/main.js\"></script>").unwrap();
+    std::fs::write(
+        dir.join("ui").join("index.html"),
+        "<div id=root></div><script src=\"/assets/main.js\"></script>",
+    )
+    .unwrap();
     let err = Package::build(&dir, &out).expect_err("refused");
-    assert!(format!("{err}").contains("loads a file beside itself"), "{err}");
+    assert!(
+        format!("{err}").contains("loads a file beside itself"),
+        "{err}"
+    );
 
     // And a UI project with nothing built is somebody who forgot the build step.
     std::fs::remove_file(dir.join("ui").join("index.html")).unwrap();
     std::fs::write(dir.join("ui").join("package.json"), "{\"name\":\"ui\"}").unwrap();
     let err = Package::build(&dir, &out).expect_err("refused");
-    assert!(format!("{err}").contains("build it before packing"), "{err}");
+    assert!(
+        format!("{err}").contains("build it before packing"),
+        "{err}"
+    );
 }
 
 /// The page inside a built `.junodrv`.

@@ -818,7 +818,13 @@ impl Package {
         // release step.
         let built = dir.join("ui").join("dist").join("index.html");
         let written = dir.join("ui").join("index.html");
-        let ui = if built.exists() { Some(built) } else if written.exists() { Some(written) } else { None };
+        let ui = if built.exists() {
+            Some(built)
+        } else if written.exists() {
+            Some(written)
+        } else {
+            None
+        };
 
         // A driver that has a UI project and no build of it is a mistake worth failing on. The
         // package would install and its pane would be empty, and the reason — somebody forgot a
@@ -837,7 +843,11 @@ impl Package {
             // page that loaded and did nothing looks like a page with nothing to do. Caught here,
             // where the bundler that was supposed to inline them can still be fixed.
             let text = String::from_utf8_lossy(&page);
-            for tag in ["<script src=", "<script type=\"module\" src=", "<link rel=\"stylesheet\" href="] {
+            for tag in [
+                "<script src=",
+                "<script type=\"module\" src=",
+                "<link rel=\"stylesheet\" href=",
+            ] {
                 if text.contains(tag) {
                     bail!(
                         "{} loads a file beside itself ({tag}…) — the configurator renders it \
