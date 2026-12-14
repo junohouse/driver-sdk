@@ -19,6 +19,14 @@ use std::collections::BTreeMap;
 pub type DeviceId = u32;
 pub type Args = BTreeMap<String, Value>;
 
+/// Arguments from literal pairs: `args([("on", json!(true))])`.
+///
+/// Every driver here was building one-key maps four lines at a time — `Args::new()`, `insert`,
+/// `insert`, pass it — a couple of hundred times across the tree, for what is one expression.
+pub fn args<const N: usize>(pairs: [(&str, Value); N]) -> Args {
+    pairs.into_iter().map(|(k, v)| (k.to_string(), v)).collect()
+}
+
 /// Which way signal travels through a connection, from the device's point of view.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "snake_case")]

@@ -99,6 +99,7 @@ pub mod adapter;
 pub mod crypto;
 pub mod host;
 pub mod mdns;
+pub mod media;
 pub mod sddp;
 pub mod udp;
 
@@ -108,7 +109,7 @@ pub use host::{
     GroupOperation, GroupRequest, GroupResponse, HostCall, HttpRequest, ImportedAction,
     ImportedRule, ImportedScene, ImportedSceneResource, Instance, Node, PickRow, Request, Response,
     SceneAction, SceneAnimation, SceneEffect, SceneMember, SceneOperation, SceneOwnership,
-    ScenePaletteColor, SceneRecall, SceneRequest, SceneResponse, SetupStep, dispatch,
+    ScenePaletteColor, SceneRecall, SceneRequest, SceneResponse, SetupStep, args, dispatch,
 };
 pub use serde_json::{Value, json};
 
