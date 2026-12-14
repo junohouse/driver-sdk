@@ -368,3 +368,116 @@ fn a_fixed_camera_draws_no_arrows_and_a_doorbell_rings() {
         "only the presets it has"
     );
 }
+
+/// A remote's screen is written by the house: a remote without one offers nothing, and a list's
+/// pick comes back with the tag it was shown with.
+#[test]
+fn a_remote_screen_is_offered_only_when_declared() {
+    let reg = ProxyRegistry::bundled().unwrap();
+    let remote = reg.get("remote").unwrap();
+
+    let plain = remote.resolve(&BTreeMap::new()).unwrap();
+    assert!(!plain.supports("show_status"));
+    assert!(!plain.emits("list_selected"));
+
+    let lcd = remote
+        .resolve(&caps(&[
+            ("has_display", json!(true)),
+            ("has_lists", json!(true)),
+        ]))
+        .unwrap();
+    remote
+        .validate_call(
+            &lcd,
+            "show_status",
+            &args(&[
+                ("title", json!("Living Room")),
+                ("detail", json!("Apple TV")),
+            ]),
+        )
+        .expect("a status is a title and a line");
+    remote
+        .validate_call(
+            &lcd,
+            "show_list",
+            &args(&[
+                ("title", json!("Scenes")),
+                ("items", json!(["Movie", "Dinner"])),
+                ("tag", json!("scenes")),
+            ]),
+        )
+        .expect("a list is a title and its items");
+    remote
+        .validate_notification(
+            &lcd,
+            "list_selected",
+            &args(&[
+                ("tag", json!("scenes")),
+                ("index", json!(2)),
+                ("item", json!("Dinner")),
+            ]),
+        )
+        .expect("a pick names its list, its position and its text");
+
+    let screen_only = remote
+        .resolve(&caps(&[("has_display", json!(true))]))
+        .unwrap();
+    assert!(
+        !screen_only.supports("show_list"),
+        "a screen that cannot pick has no lists"
+    );
+}
+
+/// A keypad's light takes a colour only where the keypad says it has colours.
+#[test]
+fn a_keypad_light_takes_a_colour_only_when_declared() {
+    let reg = ProxyRegistry::bundled().unwrap();
+    let keypad = reg.get("keypad").unwrap();
+
+    assert!(
+        !keypad
+            .resolve(&BTreeMap::new())
+            .unwrap()
+            .supports("set_led")
+    );
+
+    let mono = keypad.resolve(&caps(&[("has_leds", json!(true))])).unwrap();
+    keypad
+        .validate_call(
+            &mono,
+            "set_led",
+            &args(&[("key", json!(2)), ("state", json!("on"))]),
+        )
+        .expect("on and off need no colour");
+    assert!(
+        keypad
+            .validate_call(
+                &mono,
+                "set_led",
+                &args(&[
+                    ("key", json!(2)),
+                    ("state", json!("on")),
+                    ("color", json!("#ff0000"))
+                ])
+            )
+            .is_err()
+    );
+
+    let rgb = keypad
+        .resolve(&caps(&[
+            ("has_leds", json!(true)),
+            ("led_color", json!(true)),
+        ]))
+        .unwrap();
+    keypad
+        .validate_call(
+            &rgb,
+            "set_led",
+            &args(&[
+                ("key", json!(2)),
+                ("state", json!("on")),
+                ("color", json!("#ff0000")),
+            ]),
+        )
+        .expect("a colour keypad takes a colour");
+}

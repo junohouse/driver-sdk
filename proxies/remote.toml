@@ -27,7 +27,9 @@ them, so they do not get forced into the enum — they arrive as `custom`, carry
 device prints on itself, and a rule binds them exactly as it would a keypad's key. One contract,
 two honest halves: what the house can route on its own, and what still needs somebody to say.
 
-Like `keypad`, this resolves to no commands at all. There is nothing to ask of a remote.
+Like `keypad`, its buttons resolve to no commands at all. There is nothing to ask of a remote's keys.
+The one exception is a remote with a screen, below, and it is still not a control: it is somewhere
+the house writes what it is doing.
 """
 
 [capabilities]
@@ -47,15 +49,60 @@ gets a ramp from the same rule for free.
 has_hold      = { type = "bool", default = false, doc = "Tells a held key from a tapped one, which is what turns a volume step into a ramp" }
 has_repeat    = { type = "bool", default = false, doc = "Reports repeatedly while a key is held" }
 has_battery   = { type = "bool", default = false }
+has_display   = { type = "bool", default = false, doc = """
+A screen that shows what the room is doing — a title and a line under it — and can pop up a short
+message. What it says is written by the house, never chosen by the person holding the remote: the
+remote cannot know which room it is in or what is playing there, and the house always does.
+""" }
+has_lists     = { type = "bool", default = false, doc = "Can show a list to scroll through and pick from, and says which item was picked — see `show_list`. Only with `has_display`." }
 custom_labels = { type = "string", default = "", doc = """
 What the non-universal keys are called, comma separated, in the order the device reports them —
 "Soft Lft,Red,Green,List". These are the labels a `custom` notification carries, and a rule editor
 offers them by name rather than by index.
 """ }
 
-# A remote takes no commands, for the same reason a keypad does not: it is an input. Stated rather
-# than left implicit, because the empty command set is load-bearing — a consumer that offered a
-# control for one of these would be controlling whatever it happened to be pointed at.
+# A remote's keys take no commands, for the same reason a keypad does not: it is an input. Stated
+# rather than left implicit, because the empty command set is load-bearing — a consumer that offered
+# a control for one of these would be controlling whatever it happened to be pointed at.
+#
+# Its screen is the exception, and only a screen: these commands write text, never press a key.
+
+[commands.show_status]
+title = "Show status"
+doc = """
+What the screen shows while nothing else is on it: `title` is where the remote is pointed — the
+room — and `detail` what that room is doing, the source somebody would otherwise have to ask about.
+
+The house sends this; a rule rarely needs to. It belongs to the room, so it changes when the
+room's source does, and a remote that wakes up after an hour asleep is told again rather than
+showing what was true when it dozed off.
+"""
+requires = "has_display"
+params.title  = { type = "string" }
+params.detail = { type = "string", optional = true, doc = "Empty clears the line." }
+
+[commands.show_message]
+title = "Show a message"
+doc = "A short message over the status, gone after `seconds` or at the next key press — \"Garage door open\"."
+requires = "has_display"
+params.text    = { type = "string" }
+params.seconds = { type = "u32", optional = true, min = 1, max = 3600, doc = "How long it stays. Absent means the device's own default." }
+
+[commands.show_list]
+title = "Show a list"
+doc = """
+A list to scroll and pick from: scenes, sources, favourites. The pick comes back as `list_selected`
+with the same `tag`, so the rule that showed the list is the one that acts on it — two lists can share
+a title, and a title can change, but a tag is whatever the rule said it was.
+
+A list is a question, not a menu tree. Each answer is one notification; a rule that wants to go
+deeper shows the next list.
+"""
+requires = "has_lists"
+params.title    = { type = "string" }
+params.items    = { type = "string_list" }
+params.tag      = { type = "string", optional = true, doc = "Given back with the pick or the cancel." }
+params.selected = { type = "u32", optional = true, min = 1, doc = "The item the cursor starts on, from 1." }
 
 [notifications.command]
 title = "Command"
@@ -127,6 +174,19 @@ and an enum that means something different per device is a string with extra ste
 params.index  = { type = "u32", min = 1, doc = "Position in `custom_labels`, from 1." }
 params.label  = { type = "string", doc = "What the device prints on it." }
 params.action = { type = "string", values = ["click", "double", "hold", "release", "repeat"] }
+
+[notifications.list_selected]
+title = "Picked from a list"
+requires = "has_lists"
+params.tag   = { type = "string", doc = "The `tag` the list was shown with; empty when it had none." }
+params.index = { type = "u32", min = 1, doc = "Which item, from 1." }
+params.item  = { type = "string", doc = "The item's text, as shown." }
+
+[notifications.list_cancelled]
+title = "Closed a list"
+doc = "Backed out of a list without picking. Sent so a rule waiting on an answer can stop waiting."
+requires = "has_lists"
+params.tag = { type = "string" }
 
 [notifications.battery_changed]
 title = "Battery changed"
