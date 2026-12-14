@@ -20,10 +20,13 @@ Keys are numbered from 1, in the order the device itself reports them. A keypad 
 "On", "Favourite", a scene — carries those in `key_labels`, so a rule editor can offer "Off"
 rather than "key 4".
 
-Nothing here is gated on the device being able to *do* anything, because it cannot. A keypad
-resolves to no commands at all, and the tile drawn for one records what it last did rather than
+Nothing here is gated on the device being able to *do* anything, because it cannot. A keypad's keys
+resolve to no commands at all, and the tile drawn for one records what it last did rather than
 offering a control. What varies between them is which actions the hardware can distinguish, so
 that is what the capabilities describe.
+
+The one thing a keypad can be told is what its lights show: `set_led`, on a keypad with `has_leds`.
+That is not a control either. It is the house saying "this scene is on" next to the key that set it.
 """
 
 [capabilities]
@@ -34,7 +37,27 @@ has_repeat = { type = "bool", default = false, doc = "Keeps reporting while the 
 has_double = { type = "bool", default = false, doc = "Distinguishes a double press" }
 has_triple = { type = "bool", default = false, doc = "Distinguishes a triple press" }
 has_battery = { type = "bool", default = false }
+has_leds = { type = "bool", default = false, doc = """
+A light beside each key that the house can set — a scene's key lit while the scene is showing. Not a
+backlight, and not a light that only flashes on a press: one somebody could read across the room.
+""" }
+led_color = { type = "bool", default = false, doc = "Its lights take any colour, rather than only on and off. Only with `has_leds`." }
 is_rotary = { type = "bool", default = false, doc = "A dial rather than a button — reports rotation instead of, or as well as, presses" }
+
+[commands.set_led]
+title = "Set a key's light"
+doc = """
+What the light beside `key` shows. `on` and `off` are the house's to set and stay until it says
+otherwise; `auto` gives the light back to the keypad, which then does whatever it does by itself
+(follows its load, lights on a press, nothing).
+
+A keypad that forgets — after a power cut, a re-join — is the driver's to repaint, not a rule's to
+notice. A rule says what should be lit once.
+"""
+requires = "has_leds"
+params.key   = { type = "u32", min = 1, doc = "Which key's light, numbered as the keys are." }
+params.state = { type = "string", values = ["on", "off", "auto"] }
+params.color = { type = "string", optional = true, requires = "led_color", doc = "#rrggbb while on. Absent means the keypad's own on colour." }
 
 # A button takes no commands. It is an input, and there is nothing to ask of it.
 #
