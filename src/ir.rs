@@ -38,13 +38,18 @@
 //!
 //! The Pronto header has two counts: an *intro* played once, and a *repeat* played while a key
 //! is held. A `send` plays the intro — or the repeat once, when the intro is empty — and then
-//! the repeat `repeats` more times; `start_repeat` plays the intro and then loops the repeat.
-//! The encoders here rely on exactly that:
+//! the repeat `repeats` more times; `start_repeat` plays the intro and then loops the repeat, or
+//! the intro again when there is no repeat. The encoders here rely on exactly that:
 //!
 //! - NEC: the frame is the intro, the NEC "ditto" is the repeat, as a real NEC remote sends.
 //! - Sony: three frames are the intro and one frame the repeat. Sony's own remotes never send
 //!   fewer than three, and plenty of Sony receivers ignore a lone frame.
-//! - raw: the capture is the repeat, the intro is empty — a capture is already a whole press.
+//! - raw: the capture is the intro and there is no repeat. A capture is already a whole press,
+//!   and an emitter that only ever plays the intro still sends all of it.
+//!
+//! A port that cannot hold — `supports_repeat = false`, as an openHC controller declares — has no
+//! `start_repeat` at all, so a driver offering `hold` is refused on it. A driver cannot see which
+//! port it will be wired to; [`Rig::on_port`] is how to check it against one that cannot hold.
 
 use crate::manifest::{ControlKind, Manifest};
 use crate::proxy::ProxyRegistry;
@@ -123,7 +128,7 @@ pub fn to_pronto(code: &str) -> Result<String, String> {
             if d.len() % 2 == 1 {
                 d.push(100_000);
             }
-            Ok(pronto(hz as f64, &[], &d))
+            Ok(pronto(hz as f64, &d, &[]))
         }
         _ => Err(format!(
             "`{code}`: not Pronto, and `{proto}` is not a protocol this knows \
@@ -346,6 +351,8 @@ pub struct Rig {
     pub manifest: Manifest,
     spec: toml::Table,
     registry: ProxyRegistry,
+    /// The fake port's own `ir_out` capabilities. Empty is the contract's defaults.
+    port: BTreeMap<String, Value>,
 }
 
 impl Rig {
@@ -357,7 +364,18 @@ impl Rig {
             manifest,
             spec,
             registry: ProxyRegistry::bundled().map_err(|e| e.to_string())?,
+            port: BTreeMap::new(),
         })
+    }
+
+    /// Wire the driver to a port with these `ir_out` capabilities instead of the defaults —
+    /// `json!({ "supports_repeat": false })` for an openHC controller, which cannot hold a key.
+    pub fn on_port(mut self, caps: Value) -> Rig {
+        self.port = caps
+            .as_object()
+            .map(|m| m.clone().into_iter().collect())
+            .unwrap_or_default();
+        self
     }
 
     /// Load driver `id` from a package directory: its manifest from `manifest.toml` or
@@ -460,7 +478,7 @@ impl Rig {
 
         // Now the port's side.
         let port = self.registry.get("ir_out").ok_or("no ir_out contract")?;
-        let port_caps = port.resolve(&BTreeMap::new()).map_err(|e| e.join("; "))?;
+        let port_caps = port.resolve(&self.port).map_err(|e| e.join("; "))?;
         port.validate_call(&port_caps, invoke, &out)
             .map_err(|e| format!("ir_out refuses `{invoke}`: {e}"))?;
         let code = match out.get("code") {
@@ -683,11 +701,36 @@ mod tests {
     }
 
     #[test]
-    fn raw_captures_become_a_repeat_with_a_closing_gap() {
+    fn raw_captures_become_the_intro_with_a_closing_gap() {
         let w = pronto_words(&to_pronto("raw 38000 2650 904 461").unwrap()).unwrap();
-        assert_eq!(&w[..4], &[0, 0x006D, 0, 2]);
+        assert_eq!(&w[..4], &[0, 0x006D, 2, 0]);
         assert_eq!(w[4], 101); // 2650 µs at 38 kHz
         assert!(w[7] > 3000, "100 ms tail appended to the odd capture");
+    }
+
+    /// A port that cannot hold has no `start_repeat`, so a driver offering `hold` fails `check`
+    /// on it — the case of an openHC controller, which only sends.
+    #[test]
+    fn a_port_that_cannot_hold_refuses_a_hold() {
+        let manifest = Manifest::parse(
+            "[driver]\nid = \"t.ir\"\nname = \"T\"\nmanufacturer = \"T\"\nversion = \"1.0.0\"\nruntime = \"declarative\"\n[[proxy]]\nid = 1\ntype = \"tv\"\ncapabilities = { has_hold = true }\n[[control]]\nid = 1\nkind = \"ir_out\"\nname = \"IR\"\n",
+        )
+        .unwrap();
+        let table = "command.volume_up = { control = 1, invoke = \"send\", args = { code = \"up\" } }\ncommand.volume_down = { control = 1, invoke = \"send\", args = { code = \"up\" } }\ncommand.mute_toggle = { control = 1, invoke = \"send\", args = { code = \"up\" } }\ncommand.hold = { control = 1, invoke = \"start_repeat\", args = { code = \"up\" } }\ncommand.release = { control = 1, invoke = \"stop_repeat\" }\n[ir]\ncodes.up = \"NEC1 4 2\"\n";
+        let rig = Rig::new(manifest, table).unwrap();
+        assert!(
+            rig.check().errors.is_empty(),
+            "fine on a port that can hold"
+        );
+        let errs = rig
+            .on_port(serde_json::json!({ "supports_repeat": false }))
+            .check()
+            .errors;
+        assert!(
+            errs.iter()
+                .any(|e| e.contains("hold") && e.contains("start_repeat")),
+            "{errs:#?}"
+        );
     }
 
     #[test]

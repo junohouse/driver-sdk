@@ -13,9 +13,10 @@ The payload is always Pronto hex in the learned format (`0000 <carrier> <intro> 
 A driver's table may be written as a protocol (`NEC1 134 5 15`) or a raw capture, but
 `junodrv pack` renders those, so a port is never handed anything else. Of the two burst
 sequences, `send` plays the intro — or the repeat once, if the intro is empty — then the repeat
-`repeats` more times; `start_repeat` plays the intro, then loops the repeat until
-`stop_repeat`. Codes are built for exactly that: an NEC key's repeat is the short "ditto" frame
-a real remote sends while held, not the key again.
+`repeats` more times; `start_repeat` plays the intro, then loops the repeat — or the intro,
+when there is no repeat — until `stop_repeat`. Codes are built for exactly that: an NEC key's
+repeat is the short "ditto" frame a real remote sends while held, and a raw capture is all
+intro, so a port that only ever plays the intro still sends the whole press.
 """
 
 [capabilities]
