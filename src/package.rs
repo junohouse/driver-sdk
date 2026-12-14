@@ -159,7 +159,17 @@ fn payload_for<R: Read + std::io::Seek>(
     manifest: &Manifest,
 ) -> Result<(String, Vec<u8>)> {
     let wanted: &[&str] = match manifest.driver.runtime {
-        RuntimeKind::Declarative => &["commands.toml"],
+        // Its own table when the package carries several declarative drivers — a package of IR
+        // devices is one table each — and the shared `commands.toml` otherwise.
+        RuntimeKind::Declarative => {
+            let named = format!("commands/{}.toml", manifest.driver.id);
+            if let Some(i) = zip.index_for_name(&named) {
+                let mut bytes = Vec::new();
+                zip.by_index(i)?.read_to_end(&mut bytes)?;
+                return Ok((named, bytes));
+            }
+            &["commands.toml"]
+        }
         // Named for the driver, not fixed, because one package can carry several mesh devices
         // and each needs its own table — a Hue package's shape, on a different network.
         RuntimeKind::Zigbee => {
@@ -258,6 +268,24 @@ fn payload_for<R: Read + std::io::Seek>(
         );
     }
     Ok((payload_name, payload))
+}
+
+/// Where a declarative driver's command table lives in a package's source tree:
+/// `commands/<id>.toml` if the package gives it one, else the shared `commands.toml`.
+pub fn commands_path(dir: &Path, id: &str) -> Option<PathBuf> {
+    [
+        dir.join("commands").join(format!("{id}.toml")),
+        dir.join("commands.toml"),
+    ]
+    .into_iter()
+    .find(|p| p.is_file())
+}
+
+/// A command table as it goes into the archive: IR codes rendered to Pronto, so an emitter
+/// never sees a protocol name or a raw capture. See [`crate::ir`].
+fn compile_commands(p: &Path) -> Result<String> {
+    crate::ir::compile(&std::fs::read_to_string(p)?)
+        .map_err(|e| anyhow::anyhow!("{}: {e}", p.display()))
 }
 
 /// Every compiled payload in a package, whatever platform it was built for.
@@ -674,7 +702,24 @@ impl Package {
             let p = dir.join(candidate);
             if p.exists() {
                 zip.start_file(candidate, opts)?;
-                zip.write_all(&std::fs::read(&p)?)?;
+                if candidate == "commands.toml" {
+                    zip.write_all(compile_commands(&p)?.as_bytes())?;
+                } else {
+                    zip.write_all(&std::fs::read(&p)?)?;
+                }
+                wrote_payload = true;
+            }
+        }
+        // A declarative driver's own table, when it has one — see `commands_path`.
+        for m in manifests
+            .iter()
+            .filter(|m| m.driver.runtime == RuntimeKind::Declarative)
+        {
+            let name = format!("commands/{}.toml", m.driver.id);
+            let p = dir.join(&name);
+            if p.exists() {
+                zip.start_file(&name, opts)?;
+                zip.write_all(compile_commands(&p)?.as_bytes())?;
                 wrote_payload = true;
             }
         }

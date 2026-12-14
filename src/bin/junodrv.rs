@@ -9,6 +9,7 @@
 //!     junodrv check <dir>                validate only
 //!     junodrv entry <pkg.junodrv> …      emit the registry index rows for a built package
 //!     junodrv docs [--out <dir>]         render the contracts as the published proxy reference
+//!     junodrv ir <file.ir>               a Flipper capture or Flipper-IRDB entry as `[ir]` lines
 //!
 //! Deliberately not `clap`. A handful of subcommands and one flag do not justify a dependency
 //! on a crate this size, and every driver author would pay for it in build time.
@@ -34,6 +35,7 @@ usage:
                               [--source open|closed] [--changelog <CHANGELOG.md>]
                                      emit the registry index rows for a built package
   junodrv docs [--out <dir>]         render the proxy reference as markdown
+  junodrv ir <file.ir>               print a Flipper capture as [ir] code lines
 
   <dir> holds manifest.toml, or manifests/*.toml for a package with several drivers.
   --out defaults to ./dist, or ../docs/content/proxies for `docs`";
@@ -177,6 +179,7 @@ fn run() -> anyhow::Result<()> {
             println!("{}", serde_json::to_string_pretty(&entries)?);
             Ok(())
         }
+        "ir" => ir_import(&dir()?),
         other => anyhow::bail!("no command `{other}`\n\n{USAGE}"),
     }
 }
@@ -214,7 +217,43 @@ fn read(dir: &Path, registry: &ProxyRegistry) -> anyhow::Result<Vec<(String, Str
         if !errs.is_empty() {
             anyhow::bail!("{}:\n  {}", manifest.driver.id, errs.join("\n  "));
         }
+        // A declarative driver is its command table, so the table is checked as hard as the
+        // manifest: every mapping against the contracts, every IR code through a fake port.
+        if manifest.driver.runtime == driver_sdk::manifest::Runtime::Declarative
+            && let Some(path) = driver_sdk::package::commands_path(dir, &manifest.driver.id)
+        {
+            let rig = driver_sdk::ir::Rig::new(manifest.clone(), &std::fs::read_to_string(&path)?)
+                .map_err(|e| anyhow::anyhow!("{}: {e}", path.display()))?;
+            let report = rig.check();
+            for n in &report.notes {
+                eprintln!("note: {}: {n}", manifest.driver.id);
+            }
+            if !report.errors.is_empty() {
+                anyhow::bail!("{}:\n  {}", path.display(), report.errors.join("\n  "));
+            }
+        }
         out.push((manifest.driver.id.clone(), manifest.driver.version.clone()));
     }
     Ok(out)
+}
+
+/// `junodrv ir <file.ir>`: a Flipper capture or Flipper-IRDB entry as `[ir]` table lines.
+fn ir_import(path: &Path) -> anyhow::Result<()> {
+    let src = std::fs::read_to_string(path)?;
+    let mut seen = std::collections::BTreeSet::new();
+    for (name, code) in driver_sdk::ir::from_flipper(&src) {
+        let mut key: String = name
+            .to_lowercase()
+            .chars()
+            .map(|c| if c.is_ascii_alphanumeric() { c } else { '_' })
+            .collect();
+        while !seen.insert(key.clone()) {
+            key.push('_');
+        }
+        match code {
+            Ok(c) => println!("codes.{key} = \"{c}\""),
+            Err(e) => println!("# codes.{key}: {e}"),
+        }
+    }
+    Ok(())
 }
